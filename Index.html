@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cyber Ninja: Multi-Level Rush</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body { background: #020208; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+        #canvasContainer { position: relative; width: 100vw; height: 56.25vw; max-width: 800px; max-height: 450px; border: 3px solid #00f0ff; box-shadow: 0 0 30px rgba(0, 240, 255, 0.4); border-radius: 12px; overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; background: #080816; }
+        
+        /* Premium Live UI Dashboard */
+        #uiOverlay { display: none; position: absolute; top: 15px; left: 15px; right: 15px; justify-content: space-between; pointer-events: none; }
+        .stat-box { background: rgba(0, 0, 0, 0.7); padding: 8px 16px; border-radius: 20px; border: 1px solid #00f0ff; color: #fff; font-weight: bold; font-size: 14px; letter-spacing: 1px; box-shadow: 0 0 10px rgba(0,240,255,0.2); }
+        #crystalScore { color: #ffd700; border-color: #ffd700; }
+        #levelIndicator { color: #ff00ff; border-color: #ff00ff; }
+
+        /* Full Interactive Menu & Screen Overlays */
+        .screen-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(5, 5, 15, 0.9); backdrop-filter: blur(8px); display: flex; flex-direction: column; justify-content: center; align-items: center; color: white; z-index: 10; }
+        .screen-overlay h1 { font-size: 42px; color: #00f0ff; text-shadow: 0 0 20px #00f0ff; margin-bottom: 5px; letter-spacing: 3px; font-weight: 900; }
+        .screen-overlay p { font-size: 16px; margin-bottom: 25px; color: #888; letter-spacing: 1px; }
+        
+        /* Menu Buttons */
+        .menu-btn { padding: 12px 35px; font-size: 16px; background: linear-gradient(90deg, #00f0ff, #0044ff); border: none; color: white; border-radius: 25px; font-weight: bold; cursor: pointer; box-shadow: 0 0 20px #00f0ff; transition: 0.2s; margin: 8px; width: 200px; text-align: center; }
+        .level-btn-container { display: flex; gap: 10px; margin-bottom: 20px; }
+        .lvl-btn { padding: 10px 20px; font-size: 14px; background: #141430; border: 2px solid #444; color: #fff; border-radius: 15px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .lvl-btn.active { border-color: #ff00ff; box-shadow: 0 0 15px #ff00ff; background: #250938; }
+        
+        #gameOverScreen { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="canvasContainer">
+    <canvas id="gameCanvas" width="800" height="450"></canvas>
+    
+    <!-- Game Live Dashboard -->
+    <div id="uiOverlay">
+        <div class="stat-box" id="runScore">SCORE: 0</div>
+        <div class="stat-box" id="levelIndicator">LEVEL: EASY</div>
+        <div class="stat-box" id="crystalScore">CRYSTALS: 0</div>
+    </div>
+
+    <!-- MAIN MENU OVERLAY -->
+    <div id="mainMenuScreen" class="screen-overlay">
+        <h1>CYBER RUSH</h1>
+        <p>SELECT DIFFICULTY & START RUN</p>
+        
+        <div class="level-btn-container">
+            <button class="lvl-btn active" onclick="selectLevel('EASY', this)">EASY</button>
+            <button class="lvl-btn" onclick="selectLevel('MEDIUM', this)">MEDIUM</button>
+            <button class="lvl-btn" onclick="selectLevel('HARD', this)">HARD</button>
+        </div>
+
+        <button class="menu-btn" onclick="startGame()">START GAME</button>
+    </div>
+
+    <!-- GAME OVER OVERLAY -->
+    <div id="gameOverScreen" class="screen-overlay">
+        <h1 style="color: #ff0055; text-shadow: 0 0 20px #ff0055;">GAME OVER</h1>
+        <p id="finalScoreStats">FINAL SCORE: 0</p>
+        <button class="menu-btn" onclick="showMainMenu()">MAIN MENU</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const uiOverlay = document.getElementById('uiOverlay');
+    const mainMenuScreen = document.getElementById('mainMenuScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    
+    // Core Configuration & Difficulty Settings
+    let currentDifficulty = "EASY"; 
+    const difficultyConfigs = {
+        EASY: { baseSpeed: 5, spawnRate: 100, obstacleHeight: 40 },
+        MEDIUM: { baseSpeed: 7.5, spawnRate: 75, obstacleHeight: 50 },
+        HARD: { baseSpeed: 10, spawnRate: 55, obstacleHeight: 65 }
+    };
+
+    let isPlaying = false;
+    let score = 0;
+    let crystals = 0;
+    let gameSpeed = 5;
+    let obstacles = [];
+    let coinItems = [];
+    let particles = [];
+    let frameCount = 0;
+
+    // Advanced Animated Vector Player Object
+    const player = {
+        x: 100,
+        y: 330,
+        width: 35,
+        height: 55,
+        vy: 0,
+        gravity: 0.7,
+        jumpForce: -13.5,
+        isJumping: false,
+        angle: 0,
+        animFrame: 0,
+        
+        update() {
+            this.vy += this.gravity;
+            this.y += this.vy;
+            
+            if (this.y >= 330) {
+                this.y = 330;
+                this.vy = 0;
+                this.isJumping = false;
+                this.angle = 0;
+            }
+
+            if (!this.isJumping) {
+                this.animFrame += (gameSpeed * 0.04);
+                this.angle = Math.sin(this.animFrame) * 0.08; 
+            } else {
+                this.angle += 0.16; // 360 Spin Flip Animation in Air
+            }
+
+            // Neon dust dynamic trail particles
+            if(isPlaying && frameCount % 3 === 0 && !this.isJumping) {
+                particles.push({ x: this.x + 5, y: this.y + this.height, vx: -gameSpeed*0.4, vy: (Math.random()-0.5)*2, size: Math.random()*4+2, alpha: 1, color: '#00ff66' });
+            }
+        },
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.x + this.width/2, this.y + this.height/2);
+            ctx.rotate(this.angle);
+            
+            // Cyber Ninja Body Glow
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = "#00ff66";
+            ctx.fillStyle = "#00ff66";
+            ctx.beginPath();
+            ctx.roundRect(-this.width/2, -this.height/2, this.width, this.height, 10);
+            ctx.fill();
+
+            // Tactical Neon Visor
+            ctx.shadowColor = "#00f0ff";
+            ctx.fillStyle = "#00f0ff";
+            ctx.fillRect(6, -18, 14, 6);
+
+            // Dynamic Running Vector Limbs
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = "#00ff66";
+            let legSwing = Math.sin(this.animFrame) * 16;
+            
+            ctx.beginPath();
+            // Leg Front
+            ctx.moveTo(-6, this.height/2 - 4);
+            ctx.lineTo(-6 + legSwing, this.height/2 + 6);
+            // Leg Back
+            ctx.moveTo(6, this.height/2 - 4);
+            ctx.lineTo(6 - legSwing, this.height/2 + 6);
+            ctx.stroke();
+
+            ctx.restore();
+            ctx.shadowBlur = 0;
+        }
+    };
+
+    // Level Selector Mechanic
+    function selectLevel(level, btnElement) {
+        currentDifficulty = level;
+        document.querySelectorAll('.lvl-btn').forEach(btn => btn.classList.remove('active'));
+        btnElement.classList.add('active');
+    }
+
+    // Main Engine Triggers
+    function startGame() {
+        mainMenuScreen.style.display = 'none';
+        gameOverScreen.style.display = 'none';
+        uiOverlay.style.display = 'flex';
+        
+        // Load Selected Level Parameters
+        const config = difficultyConfigs[currentDifficulty];
+        gameSpeed = config.baseSpeed;
+        
+        // Reset Variables
+        score = 0;
+        crystals = 0;
+        obstacles = [];
+        coinItems = [];
+        particles = [];
+        frameCount = 0;
+        player.y = 330;
+        player.vy = 0;
+        
+        document.getElementById('levelIndicator').innerText = `LEVEL: ${currentDifficulty}`;
+        document.getElementById('crystalScore').innerText = `CRYSTALS: 0`;
+        isPlaying = true;
+    }
+
+    function showMainMenu() {
+        gameOverScreen.style.display = 'none';
+        mainMenuScreen.style.display = 'flex';
+        uiOverlay.style.display = 'none';
+        isPlaying = false;
+    }
+
+    function endGame() {
+        isPlaying = false;
+        gameOverScreen.style.display = 'flex';
+        document.getElementById('finalScoreStats').innerText = `FINAL SCORE: ${Math.floor(score/6)} | CRYSTALS: ${crystals}`;
+    }
+
+    // Touch Mobile Jump Controller
+    function mobileJump() {
+        if (isPlaying && !player.isJumping) {
+            player.vy = player.jumpForce;
+            player.isJumping = true;
+            // Jump flash burst particles
+            for(let i=0; i<8; i++) {
+                particles.push({ x: player.x+15, y: player.y+45, vx: (Math.random()-0.5)*4 - gameSpeed*0.2, vy: (Math.random()-0.5)*4, size: Math.random()*3+2, alpha: 1, color: '#00f0ff' });
+            }
+        }
+    }
+
+    window.addEventListener('touchstart', (e) => { if(!e.target.classList.contains('menu-btn') && !e.target.classList.contains('lvl-btn')) { e.preventDefault(); mobileJump(); }}, {passive:false});
+    window.addEventListener('mousedown', (e) => { if(!e.target.classList.contains('menu-btn') && !e.target.classList.contains('lvl-btn')) mobileJump(); });
+
+    // Main Infinite Loop Engine
+    function renderEngine() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Draw Cinematic Parallax Background Grid
+        ctx.strokeStyle = "rgba(74, 0, 224, 0.15)";
+        ctx.lineWidth = 1.5;
+        for(let i = 0; i < canvas.width + 200; i += 45) {
+            ctx.beginPath();
+            ctx.moveTo(i - (frameCount * (gameSpeed*0.3) % 45), 385);
+            ctx.lineTo(i - (frameCount * (gameSpeed*0.7) % 45) - 150, 450);
+            ctx.stroke();
+        }
+
+        // Draw High-Tech Laser Platform Floor
+        ctx.fillStyle = "#050512";
+        ctx.fillRect(0, 385, canvas.width, 65);
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = "#00f0ff";
+        ctx.fillStyle = "#00f0ff";
+        ctx.fillRect(0, 385, canvas.width, 4);
+        ctx.shadowBlur = 0;
+
+        if (isPlaying) {
+            frameCount++;
+            score++;
+            document.getElementById('runScore').innerText = `SCORE: ${Math.floor(score/6)}`;
+            
+            player.update();
+            
+            // Dynamic Spawner based on chosen Level Difficulty
+            const currentConfig = difficultyConfigs[currentDifficulty];
+            if (frameCount % currentConfig.spawnRate === 0) {
+                if (Math.random() > 0.4) {
+                    obstacles.push({ x: 850, y: 385 - currentConfig.obstacleHeight, width: 25, height: currentConfig.obstacleHeight });
+                } else {
+                    coinItems.push({ x: 850, y: Math.random() > 0.5 ? 230 : 275, width: 20, height: 20 });
+                }
+            }
+            
+            // Gradual Speed Multiplier (Hard level scales up faster)
+            if(score % 700 === 0) gameSpeed += (currentDifficulty === "HARD" ? 0.8 : 0.4);
+        }
+
+        player.draw();
+
+        // Particle System Processor
+        for(let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.x += p.x === '#00ff66' ? p.vx : p.vx * 0.9;
+            p.y += p.vy;
+            p.alpha -= 0.025;
+            if(p.alpha <= 0) { particles.splice(i, 1); } 
+            else {
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+                ctx.restore();
+            }
+        }
+
+        // Obstacles Layer Processor (Cyber Laser Triangles)
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            let obs = obstacles[i];
+            if (isPlaying) obs.x -= gameSpeed;
+            
+            ctx.save();
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#ff0055';
+            ctx.fillStyle = '#ff0055';
+            ctx.beginPath();
+            ctx.moveTo(obs.x, obs.y + obs.height);
+            ctx.lineTo(obs.x + obs.width/2, obs.y);
+            ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
+            ctx.fill();
+            ctx.restore();
+
+            // Collision Calculations
+            if (player.x < obs.x + obs.width && player.x + player.width > obs.x &&
+                player.y < obs.y + obs.height && player.y + player.height > obs.y) {
+                endGame();
+            }
+            if (obs.x < -60) obstacles.splice(i, 1);
+        }
+
+        // Shimmering Diamond Crystal Layer Processor
+        for (let i = coinItems.length - 1; i >= 0; i--) {
+            let coin = coinItems[i];
+            if (isPlaying) coin.x -= gameSpeed;
+
+            ctx.save();
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#ffd700";
+            ctx.fillStyle = "#ffd700";
+            ctx.beginPath();
+            ctx.moveTo(coin.x + coin.width/2, coin.y);
+            ctx.lineTo(coin.x + coin.width, coin.y + coin.height/2);
+            ctx.lineTo(coin.x + coin.width/2, coin.y + coin.height);
+            ctx.lineTo(coin.x, coin.y + coin.height/2);
+            ctx.fill();
+            ctx.restore();
+
+            // Crystal Collection Collision
+            if (player.x < coin.x + coin.width && player.x + player.width > coin.x &&
+                player.y < coin.y + coin.height && player.y + player.height > coin.y) {
+                crystals++;
+                document.getElementById('crystalScore').innerText = `CRYSTALS: ${crystals}`;
+                // Gold explosion impact effect
+                for(let k=0; k<6; k++) {
+                    particles.push({ x: coin.x+10, y: coin.y+10, vx: (Math.random()-0.5)*4, vy: (Math.random()-0.5)*4, size: Math.random()*3+2, alpha: 1, color: '#ffd700' });
+                }
+                coinItems.splice(i, 1);
+                continue;
+            }
+            if (coin.x < -50) coinItems.splice(i, 1);
+        }
+
+        requestAnimationFrame(renderEngine);
+    }
+
+    // Engine Core Boot Init
+    renderEngine();
+</script>
+
+</body>
+</html>
